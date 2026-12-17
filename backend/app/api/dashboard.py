@@ -1,11 +1,10 @@
 import os
-import secrets
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 load_dotenv()
 from pydantic import BaseModel
-from app.core.database import check_database_health
+from app.core.security import LoginRateLimiter, SessionManager, verify_password
 from app.core.telegram import send_telegram_alert
 from app.risk.manager import RiskManager
 from app.services.orchestrator import PaperTradingOrchestrator
@@ -13,7 +12,8 @@ from app.services.orchestrator import PaperTradingOrchestrator
 router = APIRouter()
 risk_manager = RiskManager()
 orchestrator = PaperTradingOrchestrator()
-_ACTIVE_TOKENS: set[str] = set()
+session_manager = SessionManager()
+rate_limiter = LoginRateLimiter()
 
 # Live dashboard state (PAPER mode only)
 dashboard_state = {
@@ -45,27 +45,42 @@ class SlTargetRequest(BaseModel):
     target_points: float
 
 
-def require_auth(authorization: str | None = Header(default=None)) -> None:
+def require_auth(authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
     token = authorization.removeprefix("Bearer ").strip()
-    if token not in _ACTIVE_TOKENS:
+    if not session_manager.validate_session(token):
         raise HTTPException(status_code=401, detail="Invalid or expired session token")
+    return token
 
 
 @router.post("/api/auth/login")
-def password_login(req: PasswordLoginRequest) -> dict:
-    expected = os.getenv("DASHBOARD_PASSWORD", "admin123")
-    if req.password != expected:
-        raise HTTPException(status_code=401, detail="Invalid password")
+def password_login(req: PasswordLoginRequest, request: Request) -> dict:
+    client_ip = request.client.host if request.client else "unknown"
+    if rate_limiter.is_locked(client_ip):
+        raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again later.")
+
+    pwd_hash = os.getenv("DASHBOARD_PASSWORD_HASH", "")
+    if not pwd_hash or not verify_password(req.password, pwd_hash):
+        rate_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
     totp_secret = os.getenv("DASHBOARD_TOTP_SECRET", "")
     if totp_secret:
         import pyotp
         if not req.totp or not pyotp.TOTP(totp_secret).verify(req.totp):
-            raise HTTPException(status_code=401, detail="Invalid 2FA code")
-    token = secrets.token_urlsafe(32)
-    _ACTIVE_TOKENS.add(token)
+            rate_limiter.record_failure(client_ip)
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    rate_limiter.reset(client_ip)
+    token = session_manager.create_session()
     return {"authenticated": True, "token": token}
+
+
+@router.post("/api/auth/logout")
+def logout(token: str = Depends(require_auth)) -> dict:
+    session_manager.revoke_session(token)
+    return {"logged_out": True}
 
 
 @router.post("/api/risk/sl-target", dependencies=[Depends(require_auth)])
@@ -96,7 +111,7 @@ def trigger_kill_switch() -> dict:
 
 @router.websocket("/ws/dashboard")
 async def ws_dashboard(ws: WebSocket, token: str = Query(default="")):
-    if token not in _ACTIVE_TOKENS:
+    if not session_manager.validate_session(token):
         await ws.close(code=1008)
         return
     await ws.accept()

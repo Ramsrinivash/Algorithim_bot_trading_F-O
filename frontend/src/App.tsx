@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import BacktestView from "./components/BacktestView";
 import DashboardView from "./components/DashboardView";
+import ForwardTestView from "./components/ForwardTestView";
 import MarketWatchView from "./components/MarketWatchView";
 import ModuleView from "./components/ModuleView";
 import { NotificationItem } from "./components/NotificationPanel";
@@ -32,6 +33,10 @@ export default function App() {
   const [sl, setSl] = useState(10);
   const [target, setTarget] = useState(20);
   const [activePage, setActivePage] = useState("Dashboard");
+  const [tradingMode, setTradingMode] = useState<"PAPER" | "LIVE">("PAPER");
+  const [liveModalOpen, setLiveModalOpen] = useState(false);
+  const [liveErr, setLiveErr] = useState("");
+  const [liveAck, setLiveAck] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([
@@ -179,15 +184,74 @@ export default function App() {
       <div className={`transition-all duration-200 ${collapsed ? "lg:pl-16" : "lg:pl-60"}`}>
         <TopBar
           pageTitle={activePage}
+          tradingMode={tradingMode}
           wsConnected={Boolean(state?.connected)}
           killSwitch={Boolean(state?.kill_switch)}
           onOpenMobileMenu={() => setMobileOpen(true)}
+          onSelectPaper={async () => {
+            const res = await fetch("/api/v1/trading-mode/paper", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (res.ok) setTradingMode("PAPER");
+          }}
+          onRequestLive={() => {
+            setLiveErr("");
+            setLiveAck(false);
+            setLiveModalOpen(true);
+          }}
           onKillSwitch={triggerKillSwitch}
           onLogout={() => {
             setAuthed(false);
             setToken("");
           }}
         />
+
+        {liveModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <div className="w-full max-w-md bg-[#12151C] border border-rose-800 rounded-2xl p-6 space-y-4">
+              <h3 className="text-base font-bold text-rose-400">Authorize LIVE Trading Mode</h3>
+              <p className="text-xs text-zinc-300">
+                Real money will be at risk. Backend requires valid SmartAPI credentials, verified Static IP, and 2FA.
+              </p>
+              <label className="flex items-center gap-2 text-xs text-zinc-300">
+                <input type="checkbox" checked={liveAck} onChange={(e) => setLiveAck(e.target.checked)} />
+                I acknowledge real-money trading risk.
+              </label>
+              {liveErr && <p className="text-xs text-rose-400">{liveErr}</p>}
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setLiveModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-zinc-800 text-xs">
+                  Cancel
+                </button>
+                <button
+                  onClick={async () => {
+                    const r1 = await fetch("/api/v1/trading-mode/request-live", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({ password, totp, acknowledge_risk: liveAck }),
+                    });
+                    const d1 = await r1.json();
+                    if (!r1.ok) {
+                      setLiveErr(d1.detail || "Live authorization blocked");
+                      return;
+                    }
+                    const r2 = await fetch("/api/v1/trading-mode/confirm-live", {
+                      method: "POST",
+                      headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (r2.ok) {
+                      setTradingMode("LIVE");
+                      setLiveModalOpen(false);
+                    }
+                  }}
+                  className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                >
+                  Authorize LIVE
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className="p-4 sm:p-6 max-w-7xl mx-auto">
           {activePage === "Dashboard" ? (
@@ -213,6 +277,8 @@ export default function App() {
             <RiskDashboardView />
           ) : activePage === "Backtesting" || activePage === "Strategy Optimizer" ? (
             <BacktestView title={activePage} />
+          ) : activePage === "Forward Testing" ? (
+            <ForwardTestView token={token} />
           ) : (
             <ModuleView moduleName={activePage} token={token} />
           )}

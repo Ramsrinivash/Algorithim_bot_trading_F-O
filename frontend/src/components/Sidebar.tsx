@@ -9,7 +9,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "TRADING",
     items: ["Strategy Builder", "Algo Execution", "Options Chain", "Futures Trading", "Orders", "Positions"],
   },
-  { label: "STRATEGY LAB", items: ["Backtesting", "Strategy Optimizer", "Trading Journal"] },
+  { label: "STRATEGY LAB", items: ["Backtesting", "Forward Testing", "Strategy Optimizer", "Trading Journal"] },
   { label: "RISK", items: ["Risk Management", "Risk Monitor", "Alerts"] },
   { label: "ADMINISTRATION", items: ["Angel One Connection", "Reports", "Settings", "System Logs"] },
 ];

@@ -1,17 +1,23 @@
 interface TopBarProps {
   pageTitle: string;
+  tradingMode: "PAPER" | "LIVE";
   wsConnected: boolean;
   killSwitch: boolean;
   onOpenMobileMenu: () => void;
+  onSelectPaper: () => void;
+  onRequestLive: () => void;
   onKillSwitch: () => void;
   onLogout: () => void;
 }
 
 export default function TopBar({
   pageTitle,
+  tradingMode,
   wsConnected,
   killSwitch,
   onOpenMobileMenu,
+  onSelectPaper,
+  onRequestLive,
   onKillSwitch,
   onLogout,
 }: TopBarProps) {
@@ -26,9 +32,27 @@ export default function TopBar({
           ☰
         </button>
         <h1 className="text-sm sm:text-base font-bold text-zinc-100 truncate">{pageTitle}</h1>
-        <span className="px-2.5 py-0.5 rounded bg-amber-400 text-zinc-950 text-[11px] font-extrabold">
-          PAPER
-        </span>
+
+        {/* PAPER | LIVE Mode Selector */}
+        <div className="inline-flex rounded-lg bg-[#0B0D11] border border-zinc-800 p-0.5 text-[11px] font-bold">
+          <button
+            onClick={onSelectPaper}
+            className={`px-2.5 py-1 rounded-md transition ${
+              tradingMode === "PAPER" ? "bg-emerald-500 text-zinc-950" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            PAPER
+          </button>
+          <button
+            onClick={onRequestLive}
+            className={`px-2.5 py-1 rounded-md transition ${
+              tradingMode === "LIVE" ? "bg-rose-600 text-white" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            LIVE
+          </button>
+        </div>
+
         <span className={`hidden sm:inline text-xs ${wsConnected ? "text-emerald-400" : "text-rose-400"}`}>
           {wsConnected ? "● WS Live" : "● Disconnected"}
         </span>
