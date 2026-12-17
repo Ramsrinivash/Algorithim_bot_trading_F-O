@@ -1,4 +1,14 @@
 import { useEffect, useState } from "react";
+import BacktestView from "./components/BacktestView";
+import DashboardView from "./components/DashboardView";
+import MarketWatchView from "./components/MarketWatchView";
+import ModuleView from "./components/ModuleView";
+import { NotificationItem } from "./components/NotificationPanel";
+import OptionsChainView from "./components/OptionsChainView";
+import RiskDashboardView from "./components/RiskDashboardView";
+import Sidebar from "./components/Sidebar";
+import StrategyBuilderView from "./components/StrategyBuilderView";
+import TopBar from "./components/TopBar";
 
 interface DashboardState {
   mode: string;
@@ -9,27 +19,35 @@ interface DashboardState {
   target_points: number;
   lot_size: number;
   daily_loss_limit: number;
-  signal: string | null;
-  signal_reason: string;
-  strike: string | null;
-  range_high: number | null;
-  range_low: number | null;
-  vwap: number | null;
   trades: Array<{ symbol: string; side: string; entry: number; exit: number; pnl: number }>;
 }
 
 export default function App() {
   const [authed, setAuthed] = useState(false);
+  const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
+  const [totp, setTotp] = useState("");
   const [loginErr, setLoginErr] = useState("");
   const [state, setState] = useState<DashboardState | null>(null);
   const [sl, setSl] = useState(10);
   const [target, setTarget] = useState(20);
+  const [activePage, setActivePage] = useState("Dashboard");
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([
+    {
+      id: "init-1",
+      title: "Paper Mode Active",
+      detail: "Initial capital ₹50,000.00 isolated from live trading.",
+      time: "IST",
+      level: "info",
+    },
+  ]);
 
   useEffect(() => {
-    if (!authed) return;
+    if (!authed || !token) return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/dashboard`);
+    const ws = new WebSocket(`${proto}://${window.location.host}/ws/dashboard?token=${encodeURIComponent(token)}`);
     ws.onmessage = (ev) => {
       const data: DashboardState = JSON.parse(ev.data);
       setState(data);
@@ -37,19 +55,22 @@ export default function App() {
       setTarget(data.target_points);
     };
     return () => ws.close();
-  }, [authed]);
+  }, [authed, token]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoginErr("");
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, totp }),
     });
     if (!res.ok) {
-      setLoginErr("Invalid password");
+      setLoginErr("Invalid password or 2FA code");
       return;
     }
+    const data = await res.json();
+    setToken(data.token);
     setAuthed(true);
   };
 
@@ -58,7 +79,7 @@ export default function App() {
     setTarget(newTarget);
     const res = await fetch("/api/risk/sl-target", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ sl_points: newSl, target_points: newTarget }),
     });
     if (res.ok) {
@@ -70,27 +91,73 @@ export default function App() {
 
   const triggerKillSwitch = async () => {
     if (!window.confirm("Trigger KILL SWITCH? All paper positions will square off.")) return;
-    await fetch("/api/kill-switch", { method: "POST" });
+    await fetch("/api/kill-switch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
     setState((prev) => (prev ? { ...prev, kill_switch: true } : prev));
+    setNotifications((prev) => [
+      { id: String(Date.now()), title: "Kill Switch", detail: "All paper entries blocked.", time: "Now", level: "warn" },
+      ...prev,
+    ]);
   };
 
   if (!authed) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950">
-        <form onSubmit={handleLogin} className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <h1 className="text-xl font-bold text-slate-100">Options Bot Login</h1>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Dashboard Password"
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
-          />
-          {loginErr && <p className="text-sm text-rose-400">{loginErr}</p>}
-          <button type="submit" className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold">
-            Login
-          </button>
-        </form>
+      <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#0B0D11] text-zinc-100">
+        <div className="lg:col-span-5 flex flex-col justify-center p-8 sm:p-12 bg-[#12151C] border-r border-zinc-800">
+          <div className="w-full max-w-sm mx-auto space-y-6">
+            <div className="inline-flex items-center px-3 py-1.5 rounded bg-amber-400 text-zinc-950 font-extrabold text-sm">
+              ALGO F&O
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-white">Welcome to Algo F&O</h1>
+              <p className="text-sm text-zinc-400 mt-1">Institutional Paper Trading Terminal</p>
+            </div>
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1.5">Admin Password</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#181B24] border border-zinc-700 text-zinc-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1.5">2FA Code (6-digit TOTP)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totp}
+                  onChange={(e) => setTotp(e.target.value)}
+                  placeholder="6-digit TOTP"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#181B24] border border-zinc-700 text-zinc-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              {loginErr && <p className="text-sm text-rose-400">{loginErr}</p>}
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold transition"
+              >
+                Login
+              </button>
+            </form>
+            <p className="text-xs text-zinc-500">PAPER Mode • Capital ₹50,000 • Asia/Kolkata</p>
+          </div>
+        </div>
+
+        <div className="hidden lg:flex lg:col-span-7 items-center justify-center p-12 bg-gradient-to-br from-[#18221D] via-[#121619] to-[#0B0D11]">
+          <div className="max-w-md bg-amber-50 text-zinc-900 rounded-2xl p-6 shadow-2xl space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-amber-700">PAPER TRADING TERMINAL</div>
+            <h2 className="text-lg font-bold">F&O Algo Trader</h2>
+            <p className="text-sm text-zinc-700">
+              20 integrated modules for strategy building, options chain, risk monitoring, backtesting, and paper execution.
+            </p>
+          </div>
+        </div>
       </div>
     );
   }
@@ -99,104 +166,58 @@ export default function App() {
   const maxSl = Math.max(1, Math.floor(((state?.daily_loss_limit ?? 1000) - 110) / lotSize));
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 max-w-5xl mx-auto space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4">
-        <div className="flex items-center gap-3">
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-900 text-blue-200">PAPER</span>
-          <span className={`text-xs font-medium ${state?.connected ? "text-emerald-400" : "text-rose-400"}`}>
-            {state?.connected ? "WS Connected" : "Disconnected"}
-          </span>
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="text-right">
-            <div className="text-xs text-slate-400">Daily P&L</div>
-            <div className={`text-lg font-bold ${(state?.daily_pnl ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              ₹{state?.daily_pnl ?? 0}
-            </div>
-          </div>
-          <button
-            onClick={triggerKillSwitch}
-            disabled={state?.kill_switch}
-            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 font-bold text-sm"
-          >
-            {state?.kill_switch ? "KILLED" : "KILL SWITCH"}
-          </button>
-        </div>
-      </header>
+    <div className="min-h-screen bg-[#0B0D11] text-zinc-100">
+      <Sidebar
+        activePage={activePage}
+        onSelect={setActivePage}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
-          <h2 className="font-semibold text-slate-200">Range, VWAP & Signal</h2>
-          <div className="text-sm text-slate-400">
-            9:15–9:30 Range: {state?.range_low ?? "--"} – {state?.range_high ?? "--"} | VWAP: {state?.vwap ?? "--"}
-          </div>
-          <div className="text-sm">
-            Signal: <span className="font-bold text-amber-300">{state?.signal ?? "NONE"}</span> | Strike:{" "}
-            <span className="font-semibold">{state?.strike ?? "--"}</span>
-          </div>
-          <p className="text-xs text-slate-400">{state?.signal_reason}</p>
-        </section>
+      <div className={`transition-all duration-200 ${collapsed ? "lg:pl-16" : "lg:pl-60"}`}>
+        <TopBar
+          pageTitle={activePage}
+          wsConnected={Boolean(state?.connected)}
+          killSwitch={Boolean(state?.kill_switch)}
+          onOpenMobileMenu={() => setMobileOpen(true)}
+          onKillSwitch={triggerKillSwitch}
+          onLogout={() => {
+            setAuthed(false);
+            setToken("");
+          }}
+        />
 
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-          <h2 className="font-semibold text-slate-200">SL / Target (Clamped to Daily Limit)</h2>
-          <div>
-            <div className="flex justify-between text-xs mb-1">
-              <span>SL: {sl} pts</span>
-              <span className="text-rose-400">Expected Loss: ₹{(sl * lotSize).toFixed(0)}</span>
-            </div>
-            <input
-              type="range"
-              min={1}
-              max={maxSl}
-              value={sl}
-              onChange={(e) => updateSlTarget(Number(e.target.value), target)}
-              className="w-full"
+        <main className="p-4 sm:p-6 max-w-7xl mx-auto">
+          {activePage === "Dashboard" ? (
+            <DashboardView
+              realizedPnl={state?.daily_pnl ?? 0}
+              unrealizedPnl={0}
+              sl={sl}
+              target={target}
+              lotSize={lotSize}
+              maxSl={maxSl}
+              onUpdateSlTarget={updateSlTarget}
+              notifications={notifications}
+              onClearNotifications={() => setNotifications([])}
+              trades={state?.trades ?? []}
             />
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1">
-              <span>Target: {target} pts</span>
-              <span className="text-emerald-400">Expected Profit: ₹{(target * lotSize).toFixed(0)}</span>
-            </div>
-            <input
-              type="range"
-              min={5}
-              max={60}
-              value={target}
-              onChange={(e) => updateSlTarget(sl, Number(e.target.value))}
-              className="w-full"
-            />
-          </div>
-        </section>
+          ) : activePage === "Market Watch" ? (
+            <MarketWatchView />
+          ) : activePage === "Options Chain" ? (
+            <OptionsChainView />
+          ) : activePage === "Strategy Builder" ? (
+            <StrategyBuilderView token={token} />
+          ) : activePage === "Risk Management" || activePage === "Risk Monitor" ? (
+            <RiskDashboardView />
+          ) : activePage === "Backtesting" || activePage === "Strategy Optimizer" ? (
+            <BacktestView title={activePage} />
+          ) : (
+            <ModuleView moduleName={activePage} token={token} />
+          )}
+        </main>
       </div>
-
-      <section className="bg-slate-900 border border-slate-800 rounded-xl p-4 overflow-x-auto">
-        <h2 className="font-semibold text-slate-200 mb-3">Trade History</h2>
-        <table className="w-full text-sm text-left">
-          <thead className="text-xs text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2">Symbol</th>
-              <th className="py-2">Side</th>
-              <th className="py-2">Entry</th>
-              <th className="py-2">Exit</th>
-              <th className="py-2">P&L</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(state?.trades ?? []).map((t, i) => (
-              <tr key={i} className="border-b border-slate-800/50">
-                <td className="py-2">{t.symbol}</td>
-                <td className="py-2">{t.side}</td>
-                <td className="py-2">{t.entry}</td>
-                <td className="py-2">{t.exit}</td>
-                <td className={`py-2 font-semibold ${t.pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                  ₹{t.pnl}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
     </div>
   );
 }

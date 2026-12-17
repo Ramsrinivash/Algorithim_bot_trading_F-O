@@ -1,12 +1,19 @@
 import os
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+import secrets
+from dotenv import load_dotenv
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+
+load_dotenv()
 from pydantic import BaseModel
 from app.core.database import check_database_health
 from app.core.telegram import send_telegram_alert
 from app.risk.manager import RiskManager
+from app.services.orchestrator import PaperTradingOrchestrator
 
 router = APIRouter()
 risk_manager = RiskManager()
+orchestrator = PaperTradingOrchestrator()
+_ACTIVE_TOKENS: set[str] = set()
 
 # Live dashboard state (PAPER mode only)
 dashboard_state = {
@@ -30,6 +37,7 @@ dashboard_state = {
 
 class PasswordLoginRequest(BaseModel):
     password: str
+    totp: str = ""
 
 
 class SlTargetRequest(BaseModel):
@@ -37,15 +45,30 @@ class SlTargetRequest(BaseModel):
     target_points: float
 
 
+def require_auth(authorization: str | None = Header(default=None)) -> None:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+    token = authorization.removeprefix("Bearer ").strip()
+    if token not in _ACTIVE_TOKENS:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token")
+
+
 @router.post("/api/auth/login")
 def password_login(req: PasswordLoginRequest) -> dict:
     expected = os.getenv("DASHBOARD_PASSWORD", "admin123")
     if req.password != expected:
         raise HTTPException(status_code=401, detail="Invalid password")
-    return {"authenticated": True}
+    totp_secret = os.getenv("DASHBOARD_TOTP_SECRET", "")
+    if totp_secret:
+        import pyotp
+        if not req.totp or not pyotp.TOTP(totp_secret).verify(req.totp):
+            raise HTTPException(status_code=401, detail="Invalid 2FA code")
+    token = secrets.token_urlsafe(32)
+    _ACTIVE_TOKENS.add(token)
+    return {"authenticated": True, "token": token}
 
 
-@router.post("/api/risk/sl-target")
+@router.post("/api/risk/sl-target", dependencies=[Depends(require_auth)])
 def update_sl_target(req: SlTargetRequest) -> dict:
     # Clamp SL so (SL * lot_size + charges + slippage) cannot bypass daily loss limit
     lot_size = dashboard_state["lot_size"]
@@ -63,15 +86,19 @@ def update_sl_target(req: SlTargetRequest) -> dict:
     }
 
 
-@router.post("/api/kill-switch")
+@router.post("/api/kill-switch", dependencies=[Depends(require_auth)])
 def trigger_kill_switch() -> dict:
     dashboard_state["kill_switch"] = True
+    orchestrator.trigger_emergency_stop()
     send_telegram_alert("KILL SWITCH TRIGGERED: All paper positions squared off, new entries blocked.")
     return {"kill_switch": True}
 
 
 @router.websocket("/ws/dashboard")
-async def ws_dashboard(ws: WebSocket):
+async def ws_dashboard(ws: WebSocket, token: str = Query(default="")):
+    if token not in _ACTIVE_TOKENS:
+        await ws.close(code=1008)
+        return
     await ws.accept()
     try:
         await ws.send_json(dashboard_state)

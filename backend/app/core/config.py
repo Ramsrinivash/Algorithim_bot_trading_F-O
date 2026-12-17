@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,6 +18,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str = Field(
         default="postgresql+psycopg://postgres:postgres@localhost:5432/trading_bot"
     )
+    REDIS_URL: str = Field(default="redis://localhost:6379/0")
+    INITIAL_CAPITAL: Decimal = Field(default=Decimal("50000.00"))
     MODE: Literal["analysis", "paper"] = Field(default="paper")
     TIMEZONE: str = Field(default="Asia/Kolkata")
 
