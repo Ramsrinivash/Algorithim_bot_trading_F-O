@@ -13,6 +13,8 @@ class RiskConfig:
     max_open_positions: int = 3
     max_order_value: Decimal = Decimal("10000.00")
     max_consecutive_losses: int = 3
+    max_portfolio_drawdown_pct: Decimal = Decimal("5.0")
+    max_capital_utilization_pct: Decimal = Decimal("70.0")
     trading_start: time = time(9, 15)
     trading_end: time = time(14, 30)
 
@@ -76,3 +78,36 @@ class ComprehensiveRiskEngine:
     def trigger_emergency_stop(self) -> None:
         self.emergency_stop_active = True
         self.risk_events.append("EMERGENCY_STOP: New entries blocked; open positions must be explicitly closed.")
+
+    def reset_emergency_stop(self) -> None:
+        self.emergency_stop_active = False
+        self.daily_trading_lock = False
+        self.risk_events.append("EMERGENCY_STOP_RESET: Explicitly reset by authorized user.")
+
+    def get_overview(self) -> dict:
+        dd_pct = (
+            float(min(Decimal("100.0"), max(Decimal("0.0"), (-self.daily_pnl / self.config.simulation_capital) * Decimal("100"))))
+            if self.config.simulation_capital > 0
+            else 0.0
+        )
+        return {
+            "simulation_capital": str(self.config.simulation_capital),
+            "daily_pnl": str(self.daily_pnl),
+            "max_daily_loss": str(self.config.max_daily_loss),
+            "max_order_value": str(self.config.max_order_value),
+            "max_open_positions": self.config.max_open_positions,
+            "open_positions": self.open_positions,
+            "drawdown_pct": round(dd_pct, 2),
+            "max_drawdown_pct": str(self.config.max_portfolio_drawdown_pct),
+            "emergency_stop_active": self.emergency_stop_active,
+            "daily_trading_lock": self.daily_trading_lock,
+            "risk_events": self.risk_events[-20:],
+        }
+
+    def run_stress_test(self, price_shock_pct: Decimal) -> dict:
+        est_impact = (self.config.simulation_capital * (price_shock_pct / Decimal("100"))).quantize(Decimal("0.01"))
+        return {
+            "label": "SCENARIO_ESTIMATE_NOT_GUARANTEED",
+            "price_shock_pct": str(price_shock_pct),
+            "estimated_portfolio_impact": str(est_impact),
+        }

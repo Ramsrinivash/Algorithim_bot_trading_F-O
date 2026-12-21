@@ -36,3 +36,42 @@ def toggle_strategy(sid: str, enabled: bool) -> dict:
         raise HTTPException(status_code=404, detail="Strategy not found") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/{sid}")
+def update_strategy(sid: str, cfg: StrategyConfig) -> dict:
+    if sid not in registry._store:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    try:
+        registry.validate_before_activation(cfg)
+        updated = cfg.model_copy(update={"id": sid})
+        registry._store[sid] = updated
+        return updated.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/{sid}")
+def delete_strategy(sid: str) -> dict:
+    if sid not in registry._store:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    registry._store.pop(sid)
+    return {"deleted": True}
+
+
+@router.post("/{sid}/validate")
+def validate_strategy(sid: str) -> dict:
+    if sid not in registry._store:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    try:
+        registry.validate_before_activation(registry._store[sid])
+        return {"valid": True}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{sid}/signals")
+def get_strategy_signals(sid: str) -> dict:
+    if sid not in registry._store:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+    return {"strategy_id": sid, "signals": []}

@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -176,3 +176,40 @@ class BrokerConnectionMetadata(Base):
     client_id: Mapped[str] = mapped_column(String(32))
     is_connected: Mapped[bool] = mapped_column(Boolean, default=False)
     last_connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Watchlist(Base):
+    __tablename__ = "watchlists"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WatchlistInstrument(Base):
+    __tablename__ = "watchlist_instruments"
+    __table_args__ = (UniqueConstraint("watchlist_id", "token", name="uq_wl_token"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    watchlist_id: Mapped[int] = mapped_column(ForeignKey("watchlists.id", ondelete="CASCADE"), index=True)
+    symbol: Mapped[str] = mapped_column(String(64))
+    token: Mapped[str] = mapped_column(String(32), index=True)
+    exchange: Mapped[str] = mapped_column(String(16))
+    instrument_type: Mapped[str] = mapped_column(String(16), default="OPTIDX")
+    expiry: Mapped[str] = mapped_column(String(16), default="")
+    strike: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    option_type: Mapped[str] = mapped_column(String(8), default="")
+    lot_size: Mapped[int] = mapped_column(Integer, default=1)
+    tick_size: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("0.05"))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class PriceAlert(Base):
+    __tablename__ = "price_alerts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(64))
+    condition: Mapped[str] = mapped_column(String(24))  # PRICE_ABOVE, PRICE_BELOW, OI_CHANGE
+    threshold: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    triggered: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

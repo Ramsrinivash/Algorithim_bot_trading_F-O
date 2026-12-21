@@ -1,17 +1,56 @@
+import { useState } from "react";
+
+const NAV_ICONS: Record<string, string> = {
+  Dashboard: "📊",
+  "Market Watch": "📈",
+  Portfolio: "💼",
+  "Strategy Builder": "🧩",
+  "Algo Execution": "⚡",
+  "Options Chain": "🔗",
+  Orders: "📝",
+  Backtesting: "⏪",
+  "Forward Testing": "🧪",
+  "Strategy Optimizer": "🎛️",
+  "Trading Journal": "📓",
+  "Risk Management": "🛡️",
+  "Alerts & Notifications": "🚨",
+  "Execution Quality": "👻",
+  "Performance Reports": "📄",
+  "System Readiness": "✅",
+  "Administration Overview": "🏛️",
+  "Angel One Connection": "🔌",
+  "Live Pilot": "🚀",
+  Settings: "⚙️",
+  "System Logs": "🖥️",
+};
+
 export interface NavGroup {
   label: string;
   items: string[];
 }
 
 export const NAV_GROUPS: NavGroup[] = [
-  { label: "MAIN", items: ["Dashboard", "Market Watch", "Watchlist", "Portfolio"] },
+  { label: "MAIN", items: ["Dashboard", "Market Watch", "Portfolio"] },
   {
     label: "TRADING",
-    items: ["Strategy Builder", "Algo Execution", "Options Chain", "Futures Trading", "Orders", "Positions"],
+    items: ["Strategy Builder", "Algo Execution", "Options Chain", "Orders"],
   },
-  { label: "STRATEGY LAB", items: ["Backtesting", "Forward Testing", "Strategy Optimizer", "Trading Journal"] },
-  { label: "RISK", items: ["Risk Management", "Risk Monitor", "Alerts"] },
-  { label: "ADMINISTRATION", items: ["Angel One Connection", "Reports", "Settings", "System Logs"] },
+  {
+    label: "STRATEGY LAB",
+    items: ["Backtesting", "Forward Testing", "Strategy Optimizer", "Trading Journal"],
+  },
+  {
+    label: "RISK & MONITORING",
+    items: ["Risk Management", "Execution Quality"],
+  },
+  {
+    label: "REPORTS",
+    items: ["Performance Reports"],
+  },
+  {
+    label: "ADMINISTRATION",
+    items: ["Administration Overview", "System Readiness", "Angel One Connection", "Live Pilot", "Settings", "System Logs"],
+  },
 ];
 
 interface SidebarProps {
@@ -31,6 +70,25 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem("algo_sidebar_collapsed_groups");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleGroup = (label: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [label]: !prev[label] };
+      try {
+        localStorage.setItem("algo_sidebar_collapsed_groups", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   return (
     <>
       {mobileOpen && (
@@ -59,39 +117,49 @@ export default function Sidebar({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-3 px-2 space-y-4">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.label}>
-              {!collapsed && (
-                <div className="px-3 mb-1.5 text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
-                  {group.label}
-                </div>
-              )}
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const active = activePage === item;
-                  return (
-                    <button
-                      key={item}
-                      onClick={() => {
-                        onSelect(item);
-                        onCloseMobile();
-                      }}
-                      title={item}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
-                        active
-                          ? "bg-amber-400 text-zinc-950 font-bold"
-                          : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70"
-                      }`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-                      {!collapsed && <span className="truncate">{item}</span>}
-                    </button>
-                  );
-                })}
+        <div className="flex-1 overflow-y-auto py-3 px-2 space-y-3">
+          {NAV_GROUPS.map((group) => {
+            const isGroupCollapsed = Boolean(collapsedGroups[group.label]);
+            return (
+              <div key={group.label}>
+                {!collapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.label)}
+                    className="w-full flex items-center justify-between px-3 mb-1.5 text-[10px] font-bold tracking-wider text-zinc-500 hover:text-zinc-300 uppercase"
+                  >
+                    <span>{group.label}</span>
+                    <span>{isGroupCollapsed ? "+" : "−"}</span>
+                  </button>
+                )}
+                {(!isGroupCollapsed || collapsed) && (
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const active = activePage === item;
+                      return (
+                        <button
+                          key={item}
+                          onClick={() => {
+                            onSelect(item);
+                            onCloseMobile();
+                          }}
+                          title={item}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
+                            active
+                              ? "bg-amber-400 text-zinc-950 font-bold"
+                              : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70"
+                          }`}
+                        >
+                          <span className="text-sm shrink-0">{NAV_ICONS[item] || "•"}</span>
+                          {!collapsed && <span className="truncate">{item}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </aside>
     </>

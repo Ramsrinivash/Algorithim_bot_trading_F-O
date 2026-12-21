@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { CandlestickSeries, ColorType, createChart } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, IChartApi, ISeriesApi } from "lightweight-charts";
 
 interface CandlePoint {
-  time: string;
+  time: string | number;
   open: number;
   high: number;
   low: number;
@@ -11,6 +11,8 @@ interface CandlePoint {
 
 export default function PriceChart({ data }: { data: CandlePoint[] }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -22,6 +24,10 @@ export default function PriceChart({ data }: { data: CandlePoint[] }) {
       grid: {
         vertLines: { color: "#27272A" },
         horzLines: { color: "#27272A" },
+      },
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false,
       },
       width: containerRef.current.clientWidth,
       height: 260,
@@ -35,21 +41,28 @@ export default function PriceChart({ data }: { data: CandlePoint[] }) {
       wickDownColor: "#F43F5E",
     });
 
-    if (data.length > 0) {
-      series.setData(data as any);
-      chart.timeScale().fitContent();
-    }
+    chartRef.current = chart;
+    seriesRef.current = series;
 
     const handleResize = () => {
-      if (containerRef.current) {
-        chart.applyOptions({ width: containerRef.current.clientWidth });
+      if (containerRef.current && chartRef.current) {
+        chartRef.current.applyOptions({ width: containerRef.current.clientWidth });
       }
     };
     window.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
       chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    if (seriesRef.current && data.length > 0) {
+      seriesRef.current.setData(data as any);
+      chartRef.current?.timeScale().fitContent();
+    }
   }, [data]);
 
   return (

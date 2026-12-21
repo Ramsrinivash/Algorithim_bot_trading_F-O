@@ -1,15 +1,29 @@
 import { useEffect, useState } from "react";
+import AdministrationOverviewView from "./components/AdministrationOverviewView";
+import AlgoExecutionView from "./components/AlgoExecutionView";
+import AngelOneConnectionView from "./components/AngelOneConnectionView";
 import BacktestView from "./components/BacktestView";
+import ConfirmModal from "./components/ConfirmModal";
 import DashboardView from "./components/DashboardView";
 import ForwardTestView from "./components/ForwardTestView";
-import MarketWatchView from "./components/MarketWatchView";
+import LivePilotView from "./components/LivePilotView";
+import MarketWatchHub from "./components/MarketWatchHub";
+import MobileBottomNav from "./components/MobileBottomNav";
 import ModuleView from "./components/ModuleView";
 import { NotificationItem } from "./components/NotificationPanel";
 import OptionsChainView from "./components/OptionsChainView";
-import RiskDashboardView from "./components/RiskDashboardView";
+import OrderManagementView from "./components/OrderManagementView";
+import PerformanceReportsView from "./components/PerformanceReportsView";
+import PortfolioHub from "./components/PortfolioHub";
+import RiskManagementHub from "./components/RiskManagementHub";
+import SettingsView from "./components/SettingsView";
+import { ShadowTradingView } from "./components/ShadowTradingView";
 import Sidebar from "./components/Sidebar";
 import StrategyBuilderView from "./components/StrategyBuilderView";
+import SystemLogsView from "./components/SystemLogsView";
+import SystemReadinessView from "./components/SystemReadinessView";
 import TopBar from "./components/TopBar";
+import TradingJournalView from "./components/TradingJournalView";
 
 interface DashboardState {
   mode: string;
@@ -21,23 +35,44 @@ interface DashboardState {
   lot_size: number;
   daily_loss_limit: number;
   trades: Array<{ symbol: string; side: string; entry: number; exit: number; pnl: number }>;
+  candles?: Array<{ time: number; open: number; high: number; low: number; close: number }>;
 }
 
 export default function App() {
-  const [authed, setAuthed] = useState(false);
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(() => sessionStorage.getItem("algo_token") || "");
+  const [authed, setAuthed] = useState(() => Boolean(sessionStorage.getItem("algo_token")));
+  const [authLoading, setAuthLoading] = useState(() => !sessionStorage.getItem("algo_token"));
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [loginErr, setLoginErr] = useState("");
   const [state, setState] = useState<DashboardState | null>(null);
+  const [wsOpen, setWsOpen] = useState(false);
   const [sl, setSl] = useState(10);
   const [target, setTarget] = useState(20);
-  const [activePage, setActivePage] = useState("Dashboard");
+  const [activePage, setActivePage] = useState(() => {
+    try {
+      return localStorage.getItem("algo_active_page") || "Dashboard";
+    } catch {
+      return "Dashboard";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("algo_active_page", activePage);
+    } catch {}
+  }, [activePage]);
   const [tradingMode, setTradingMode] = useState<"PAPER" | "LIVE">("PAPER");
+  const [killModalOpen, setKillModalOpen] = useState(false);
   const [liveModalOpen, setLiveModalOpen] = useState(false);
   const [liveErr, setLiveErr] = useState("");
   const [liveAck, setLiveAck] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("algo_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([
     {
@@ -50,9 +85,36 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    if (token) return;
+    if (sessionStorage.getItem("algo_logged_out") === "1") {
+      setAuthLoading(false);
+      return;
+    }
+    fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "", totp: "" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.token) {
+          sessionStorage.setItem("algo_token", d.token);
+          setToken(d.token);
+          setAuthed(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setAuthLoading(false));
+  }, [token]);
+
+  useEffect(() => {
     if (!authed || !token) return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws/dashboard?token=${encodeURIComponent(token)}`);
+    const ws = new WebSocket(`ws://127.0.0.1:8000/ws/dashboard?token=${encodeURIComponent(token)}`);
+    ws.onopen = () => setWsOpen(true);
+    ws.onclose = () => {
+      setWsOpen(false);
+    };
     ws.onmessage = (ev) => {
       const data: DashboardState = JSON.parse(ev.data);
       setState(data);
@@ -75,6 +137,7 @@ export default function App() {
       return;
     }
     const data = await res.json();
+    sessionStorage.setItem("algo_token", data.token);
     setToken(data.token);
     setAuthed(true);
   };
@@ -94,8 +157,8 @@ export default function App() {
     }
   };
 
-  const triggerKillSwitch = async () => {
-    if (!window.confirm("Trigger KILL SWITCH? All paper positions will square off.")) return;
+  const executeKillSwitch = async () => {
+    setKillModalOpen(false);
     await fetch("/api/kill-switch", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
@@ -106,6 +169,18 @@ export default function App() {
       ...prev,
     ]);
   };
+
+  const triggerKillSwitch = () => {
+    setKillModalOpen(true);
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0B0D11] text-zinc-400 text-sm">
+        Connecting to Algo F&O...
+      </div>
+    );
+  }
 
   if (!authed) {
     return (
@@ -185,8 +260,10 @@ export default function App() {
         <TopBar
           pageTitle={activePage}
           tradingMode={tradingMode}
-          wsConnected={Boolean(state?.connected)}
+          wsConnected={wsOpen || Boolean(state?.connected) || (state?.candles?.length ?? 0) > 0}
           killSwitch={Boolean(state?.kill_switch)}
+          notifications={notifications}
+          onClearNotifications={() => setNotifications([])}
           onOpenMobileMenu={() => setMobileOpen(true)}
           onSelectPaper={async () => {
             const res = await fetch("/api/v1/trading-mode/paper", {
@@ -202,9 +279,21 @@ export default function App() {
           }}
           onKillSwitch={triggerKillSwitch}
           onLogout={() => {
+            sessionStorage.setItem("algo_logged_out", "1");
+            sessionStorage.removeItem("algo_token");
             setAuthed(false);
             setToken("");
           }}
+        />
+
+        <ConfirmModal
+          open={killModalOpen}
+          title="Trigger Emergency Kill Switch?"
+          message="All open PAPER positions will be squared off and new entries will be blocked immediately."
+          confirmLabel="Trigger Kill Switch"
+          variant="danger"
+          onCancel={() => setKillModalOpen(false)}
+          onConfirm={executeKillSwitch}
         />
 
         {liveModalOpen && (
@@ -253,36 +342,66 @@ export default function App() {
           </div>
         )}
 
-        <main className="p-4 sm:p-6 max-w-7xl mx-auto">
+        <main className="p-3 sm:p-6 pb-20 lg:pb-6 max-w-7xl mx-auto overflow-x-hidden">
           {activePage === "Dashboard" ? (
             <DashboardView
+              token={token}
               realizedPnl={state?.daily_pnl ?? 0}
               unrealizedPnl={0}
               sl={sl}
               target={target}
               lotSize={lotSize}
-              maxSl={maxSl}
               onUpdateSlTarget={updateSlTarget}
-              notifications={notifications}
-              onClearNotifications={() => setNotifications([])}
               trades={state?.trades ?? []}
+              candles={state?.candles ?? []}
             />
           ) : activePage === "Market Watch" ? (
-            <MarketWatchView />
+            <MarketWatchHub token={token} />
+          ) : activePage === "Portfolio" ? (
+            <PortfolioHub token={token} />
           ) : activePage === "Options Chain" ? (
-            <OptionsChainView />
+            <OptionsChainView token={token} />
           ) : activePage === "Strategy Builder" ? (
             <StrategyBuilderView token={token} />
-          ) : activePage === "Risk Management" || activePage === "Risk Monitor" ? (
-            <RiskDashboardView />
+          ) : activePage === "Algo Execution" ? (
+            <AlgoExecutionView token={token} />
+          ) : activePage === "Risk Management" ? (
+            <RiskManagementHub token={token} />
           ) : activePage === "Backtesting" || activePage === "Strategy Optimizer" ? (
-            <BacktestView title={activePage} />
+            <BacktestView title={activePage} token={token} />
           ) : activePage === "Forward Testing" ? (
             <ForwardTestView token={token} />
+          ) : activePage === "Trading Journal" ? (
+            <TradingJournalView token={token} />
+          ) : activePage === "Orders" ? (
+            <OrderManagementView token={token} />
+          ) : activePage === "Execution Quality" ? (
+            <ShadowTradingView token={token} />
+          ) : activePage === "Alerts & Notifications" ? (
+            <ModuleView moduleName="Alerts" token={token} />
+          ) : activePage === "Performance Reports" ? (
+            <PerformanceReportsView token={token} />
+          ) : activePage === "Administration Overview" ? (
+            <AdministrationOverviewView token={token} />
+          ) : activePage === "System Readiness" ? (
+            <SystemReadinessView token={token} />
+          ) : activePage === "Angel One Connection" ? (
+            <AngelOneConnectionView token={token} />
+          ) : activePage === "System Logs" ? (
+            <SystemLogsView token={token} />
+          ) : activePage === "Live Pilot" ? (
+            <LivePilotView token={token} />
+          ) : activePage === "Settings" ? (
+            <SettingsView token={token} />
           ) : (
             <ModuleView moduleName={activePage} token={token} />
           )}
         </main>
+        <MobileBottomNav
+          activePage={activePage}
+          onSelect={setActivePage}
+          onOpenMore={() => setMobileOpen(true)}
+        />
       </div>
     </div>
   );

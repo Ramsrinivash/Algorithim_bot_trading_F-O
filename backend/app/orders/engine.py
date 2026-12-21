@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.logging import get_logger
 from app.orders.charges import ChargesConfig, calculate_charges
+from app.orders.execution_guards import CancelThenExitStateMachine, MultiLegSequencer
 from app.orders.models import PaperOrder, PaperPosition
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -28,6 +29,8 @@ class PaperExecutionEngine:
         self.slippage_points = slippage_points
         self.cancel_after_seconds = cancel_after_seconds
         self.kill_switch_active: bool = False
+        self.cancel_then_exit = CancelThenExitStateMachine()
+        self.multi_leg = MultiLegSequencer()
         self.open_positions: dict[str, PaperPosition] = {}
         self.restore_positions()
 
